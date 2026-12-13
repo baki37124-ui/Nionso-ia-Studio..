@@ -1,0 +1,91 @@
+
+name: Build NIONSO Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'NIONSO-IA-STUDIO-ANDROID-PREPARE.zip'
+      - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: ''
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Extract project
+        run: |
+          mkdir -p app
+          unzip -o NIONSO-IA-STUDIO-ANDROID-PREPARE.zip -d app
+
+      - name: Locate application
+        run: |
+          echo "Project files:"
+          find app -maxdepth 2 -name package.json -print
+          test -f app/package.json
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm install --legacy-peer-deps
+
+      - name: Check Capacitor configuration
+        working-directory: app
+        run: |
+          test -f capacitor.config.ts || test -f capacitor.config.json
+          npx cap --version
+
+      - name: Build web application
+        working-directory: app
+        env:
+          VITE_API_BASE_URL: ${{ secrets.VITE_API_BASE_URL }}
+        run: npm run build
+
+      - name: Prepare Android
+        working-directory: app
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Build APK
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Verify APK
+        run: |
+          test -f app/android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NIONSO-IA-STUDIO-APK
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          
